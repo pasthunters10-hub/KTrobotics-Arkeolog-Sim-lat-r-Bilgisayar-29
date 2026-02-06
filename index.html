@@ -1,0 +1,911 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Arkeolog Simülasyonu - PC Sürümü (Optimize)</title>
+    <!-- Three.js Kütüphanesi -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        /* Temel Ayarlar */
+        body { margin: 0; overflow: hidden; font-family: 'Segoe UI', sans-serif; background: #000; user-select: none; }
+        
+        /* Arayüz Katmanı */
+        #ui-layer { position: absolute; top: 0; left: 0; width: 100%; height: 100%; pointer-events: none; z-index: 10; }
+        .interactive { pointer-events: auto; }
+        
+        /* Nişangah */
+        #crosshair {
+            position: absolute; top: 50%; left: 50%;
+            width: 6px; height: 6px; background: rgba(255,255,255,0.9); border-radius: 50%;
+            transform: translate(-50%, -50%);
+            box-shadow: 0 0 8px rgba(0,0,0,0.8);
+            border: 1px solid rgba(0,0,0,0.5);
+            z-index: 50;
+        }
+
+        /* --- MİNİMAP (KARE YAPILDI) --- */
+        #minimap-container {
+            position: absolute; top: 25px; right: 25px;
+            width: 150px; height: 150px;
+            background: rgba(15, 23, 42, 0.85);
+            border: 2px solid rgba(255, 255, 255, 0.3);
+            border-radius: 12px;
+            overflow: hidden;
+            backdrop-blur: 10px;
+            box-shadow: 0 10px 30px rgba(0,0,0,0.5);
+        }
+        #minimap {
+            position: relative; width: 100%; height: 100%;
+        }
+        .minimap-dot {
+            position: absolute; width: 5px; height: 5px; border-radius: 50%; transform: translate(-50%, -50%);
+        }
+        .artifact-dot {
+            background: #ff4444;
+            box-shadow: 0 0 8px #ff0000;
+            width: 6px; height: 6px;
+            animation: pulse 1s infinite alternate;
+        }
+        .temple-box {
+            position: absolute; width: 10px; height: 16px; background: white; 
+            border: 1px solid #ccc; transform: translate(-50%, -50%);
+            box-shadow: 0 0 10px rgba(255,255,255,0.5);
+        }
+        #player-dot {
+            width: 8px; height: 8px; z-index: 10;
+            box-shadow: 0 0 6px rgba(255,255,255,0.8);
+            border: 2px solid white; background: yellow;
+        }
+
+        @keyframes pulse {
+            from { opacity: 1; transform: translate(-50%, -50%) scale(1); }
+            to { opacity: 0.5; transform: translate(-50%, -50%) scale(1.5); }
+        }
+
+        /* Telefon Arayüzü */
+        #phone-screen {
+            position: absolute; right: 30px; bottom: -520px;
+            width: 280px; height: 500px;
+            background: #0f172a; border: 8px solid #334155; border-radius: 24px;
+            color: white; padding: 15px; transition: bottom 0.5s cubic-bezier(0.175, 0.885, 0.32, 1.275);
+            z-index: 2500;
+            box-shadow: 0 20px 50px -10px rgba(0,0,0,0.9);
+            font-size: 14px;
+        }
+        #phone-screen.open { bottom: 30px; }
+
+        /* Hız Göstergesi */
+        #speedometer {
+            position: absolute; bottom: 100px; left: 50%; transform: translateX(-50%);
+            background: rgba(15, 23, 42, 0.8); color: #22d3ee; padding: 4px 15px;
+            border-radius: 20px; font-size: 20px; font-family: 'monospace'; font-weight: bold;
+            display: none; border: 2px solid #22d3ee; box-shadow: 0 0 20px rgba(34, 211, 238, 0.4);
+            backdrop-filter: blur(4px);
+        }
+
+        /* Kaza Uyarısı */
+        #crash-warning {
+            position: absolute; top: 20%; left: 50%; transform: translateX(-50%);
+            background: rgba(220, 38, 38, 0.9); color: white; padding: 20px 60px;
+            border-radius: 30px; font-weight: 900; font-size: 3rem; display: none;
+            box-shadow: 0 0 50px rgba(220, 38, 38, 0.8); z-index: 1000;
+        }
+
+        /* Kazı Barı */
+        #dig-progress {
+            position: absolute; bottom: 40%; left: 50%; transform: translateX(-50%);
+            width: 400px; height: 30px; background: rgba(0,0,0,0.6); display: none; border-radius: 15px; overflow: hidden; border: 3px solid rgba(255,255,255,0.3);
+        }
+        #dig-bar { width: 0%; height: 100%; background: linear-gradient(90deg, #fbbf24, #f59e0b); box-shadow: 0 0 20px #fbbf24; }
+
+        /* Bilgi ve Modal Pencereleri */
+        #found-info, #congrats-modal, #message-modal {
+            position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%);
+            background: rgba(15, 23, 42, 0.95); color: #fbbf24; padding: 40px; border-radius: 30px;
+            border: 3px solid #fbbf24; text-align: center; max-width: 600px; display: none;
+            z-index: 1500; pointer-events: auto; backdrop-blur: 20px;
+            box-shadow: 0 0 100px rgba(0,0,0,1);
+        }
+
+        /* Tapınak Soruları */
+        #temple-ui {
+            position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%);
+            background: white; color: black; padding: 40px; border-radius: 30px;
+            display: none; width: 500px; text-align: center; box-shadow: 0 0 150px rgba(0,0,0,1);
+            z-index: 1400;
+        }
+        
+        .ans-btn {
+            background: #f1f5f9; padding: 15px; border-radius: 12px; margin-top: 12px;
+            width: 100%; font-weight: bold; transition: 0.2s; cursor: pointer; border: 1px solid #e2e8f0;
+            font-size: 1.1rem;
+        }
+        .ans-btn:hover { background: #e2e8f0; transform: scale(1.02); }
+
+        /* Başlangıç Ekranı */
+        #overlay {
+            position: absolute; top: 0; left: 0; width: 100%; height: 100%;
+            background: radial-gradient(circle, #1e293b, #020617); display: flex; align-items: center;
+            justify-content: center; z-index: 2000; color: white;
+        }
+
+        #confetti-canvas {
+            position: absolute; top: 0; left: 0; width: 100%; height: 100%;
+            pointer-events: none; z-index: 1400;
+        }
+
+        .phone-tab { padding: 8px 10px; border-radius: 8px; cursor: pointer; font-size: 12px; transition: 0.3s; flex:1; text-align:center;}
+        .tab-active { background: #3b82f6; color: white; box-shadow: 0 4px 12px rgba(59, 130, 246, 0.4); }
+
+        .custom-scrollbar::-webkit-scrollbar { width: 4px; }
+        .custom-scrollbar::-webkit-scrollbar-track { background: transparent; }
+        .custom-scrollbar::-webkit-scrollbar-thumb { background: #334155; border-radius: 10px; }
+
+        /* --- TOOLBAR --- */
+        #toolbar {
+            position: absolute; bottom: 25px; left: 50%; transform: translateX(-50%);
+            display: flex; gap: 10px; background: rgba(15, 23, 42, 0.85);
+            padding: 8px; border-radius: 16px; border: 2px solid rgba(255,255,255,0.25);
+            backdrop-filter: blur(8px); z-index: 1200; pointer-events: auto;
+            box-shadow: 0 8px 25px rgba(0,0,0,0.4);
+        }
+        .tool-slot {
+            width: 55px; height: 55px;
+            border-radius: 12px; 
+            background: rgba(255,255,255,0.08); border: 2px solid transparent;
+            display: flex; flex-direction: column; align-items: center; justify-content: center;
+            cursor: pointer; transition: all 0.2s; color: white; font-size: 10px; font-weight: bold;
+        }
+        .tool-slot:hover { background: rgba(255,255,255,0.15); transform: translateY(-3px); }
+        .tool-slot.active { border-color: #fbbf24; background: rgba(251, 191, 36, 0.25); box-shadow: 0 0 10px rgba(251, 191, 36, 0.4); }
+        .tool-icon { font-size: 24px; margin-bottom: 2px; }
+        .shortcut-key { font-size: 9px; opacity: 0.7; position: absolute; top: 2px; left: 4px; border: 1px solid rgba(255,255,255,0.3); padding: 0 3px; border-radius: 3px; }
+
+        /* --- İSTATİSTİK PANELİ --- */
+        #stats {
+            position: absolute; top: 25px; left: 25px; 
+            color: white; 
+            padding: 10px 15px;
+            border-radius: 16px; 
+            background: rgba(15, 23, 42, 0.85);
+            border: 2px solid rgba(255, 255, 255, 0.15);
+            min-width: 160px;
+            backdrop-filter: blur(10px);
+            box-shadow: 0 8px 25px rgba(0,0,0,0.3);
+        }
+        
+        /* --- KAZI ETİKETİ GÜNCELLEMESİ --- */
+        #interaction-label {
+            position: absolute; 
+            top: 65%; 
+            left: 50%; 
+            transform: translate(-50%, -50%);
+            background: rgba(15, 23, 42, 0.9); 
+            backdrop-filter: blur(8px);
+            padding: 12px 24px;
+            border-radius: 20px;
+            border: 1px solid rgba(255,255,255,0.1);
+            color: white;
+            text-align: center;
+            display: none;
+            z-index: 100;
+            box-shadow: 0 10px 30px rgba(0,0,0,0.5);
+        }
+
+        .color-btn {
+            width: 40px; height: 40px; border-radius: 50%; border: 3px solid transparent; cursor: pointer; transition: 0.2s;
+        }
+        .color-btn.selected { border-color: white; box-shadow: 0 0 15px white; }
+        .color-btn:hover { transform: scale(1.1); }
+    </style>
+</head>
+<body>
+
+    <canvas id="confetti-canvas"></canvas>
+
+    <!-- Toolbar -->
+    <div id="ui-layer">
+        <div id="speedometer">0 KM/H</div>
+        
+        <div id="toolbar" class="interactive">
+            <div id="tool-pickaxe" class="tool-slot active" onclick="selectTool('pickaxe')">
+                <span class="shortcut-key">1</span>
+                <span class="tool-icon">⛏️</span>
+                <span>KAZMA</span>
+            </div>
+            <div id="tool-brush" class="tool-slot" onclick="selectTool('brush')">
+                <span class="shortcut-key">2</span>
+                <span class="tool-icon">🖌️</span>
+                <span>FIRÇA</span>
+            </div>
+        </div>
+
+        <div id="crosshair"></div>
+        <div id="crash-warning">DİKKATLİ SÜR!</div>
+
+        <div id="minimap-container">
+            <div id="minimap">
+                <div id="player-dot" class="minimap-dot"></div>
+                <div class="temple-box" style="left: calc(50% + (-60 / 2000 * 100%)); top: calc(50% + (-150 / 2000 * 100%));"></div>
+            </div>
+        </div>
+        
+        <!-- İSTATİSTİK PANELİ -->
+        <div id="stats">
+            <div class="flex items-center gap-3 mb-1">
+                <div id="avatar-display" class="text-2xl bg-white/10 p-1.5 rounded-lg">👩‍🔬</div>
+                <div>
+                    <div class="text-[10px] opacity-50 font-black uppercase tracking-widest" id="player-display-name">ARKEOLOG</div>
+                    <div class="text-xs font-bold text-cyan-400">Koleksiyon: <span id="col-count">0</span></div>
+                </div>
+            </div>
+            <div class="text-xl font-black flex items-center gap-2 border-t border-white/10 pt-1 mt-1">
+                <span id="gold-val" class="text-yellow-400">0</span> 
+                <span class="text-[10px] opacity-80 text-yellow-500 font-bold">KT PARASI</span>
+            </div>
+        </div>
+
+        <div id="phone-screen" class="interactive">
+            <div onclick="if(isPhoneOpen) togglePhone()" class="absolute top-0 left-0 w-full h-8 z-50 cursor-pointer"></div>
+            <div class="flex justify-between items-center mb-4 px-2">
+                <span class="text-cyan-400 font-black text-xs tracking-tighter italic">ArkeoOS PC</span>
+                <span class="text-[10px] bg-white/10 px-2 py-0.5 rounded-full opacity-50">5G</span>
+            </div>
+            <div class="flex gap-2 mb-4 bg-white/5 p-1 rounded-xl">
+                <div id="tab-inv" onclick="setTab('inv')" class="phone-tab tab-active font-bold">Mesajlar</div>
+                <div id="tab-market" onclick="setTab('market')" class="phone-tab font-bold">Market</div>
+            </div>
+            <div id="phone-body" class="overflow-y-auto h-[380px] pr-2 custom-scrollbar"></div>
+        </div>
+
+        <div id="dig-progress"><div id="dig-bar"></div></div>
+        
+        <div id="found-info" class="interactive">
+            <div class="text-6xl mb-4">✨</div>
+            <h3 class="font-black text-4xl mb-3 text-white" id="info-title">Eser Bulundu!</h3>
+            <p id="info-desc" class="text-slate-300 text-lg leading-relaxed mb-8 px-4"></p>
+            <button onclick="closeInfo()" class="bg-yellow-500 text-black font-black px-10 py-4 rounded-2xl text-lg hover:scale-105 transition-transform shadow-xl">KOLEKSİYONA EKLE</button>
+        </div>
+
+        <div id="congrats-modal" class="interactive">
+            <div class="text-7xl mb-4">🎉</div>
+            <h3 class="font-black text-4xl mb-4 text-white">TEBRİKLER!</h3>
+            <p id="congrats-text" class="text-slate-200 text-lg leading-relaxed mb-8 px-4 italic font-medium"></p>
+            <button onclick="closeCongrats()" class="bg-cyan-500 text-white font-black px-10 py-4 rounded-2xl text-lg hover:bg-cyan-400 transition-colors shadow-xl">TAMAM</button>
+        </div>
+
+        <div id="message-modal" class="interactive hidden">
+            <div class="text-6xl mb-4" id="msg-icon">⚠️</div>
+            <h3 class="font-black text-3xl mb-4 text-white" id="msg-title">BİLDİRİM</h3>
+            <p id="msg-text" class="text-slate-200 text-lg leading-relaxed mb-8 px-4 font-medium"></p>
+            <button onclick="closeMessage()" class="bg-yellow-500 text-black font-black px-10 py-4 rounded-2xl text-lg hover:scale-105 transition-transform shadow-xl">ANLAŞILDI</button>
+        </div>
+
+        <!-- YENİ KÜÇÜLTÜLMÜŞ VE ORTALANMIŞ ETİKET -->
+        <div id="interaction-label">
+            <span id="int-text" class="block font-black text-sm tracking-widest uppercase mb-1">[Q] BASILI TUT</span>
+            <div class="flex items-center justify-center gap-2">
+                <span class="h-[1px] w-8 bg-white/20"></span>
+                <span id="tool-req-text" class="text-[11px] font-bold uppercase"></span>
+                <span class="h-[1px] w-8 bg-white/20"></span>
+            </div>
+        </div>
+
+        <div id="temple-label" class="absolute top-[40%] left-1/2 -translate-x-1/2 text-cyan-300 bg-black/60 px-8 py-3 rounded-full hidden font-bold text-lg backdrop-blur-md">
+            RUHLA KONUŞMAK İÇİN [C] BAS
+        </div>
+
+        <div id="temple-ui" class="interactive">
+            <div id="temple-content">
+                <div class="text-5xl mb-4">🏛️</div>
+                <h2 id="question-text" class="text-xl font-black mb-6 text-slate-800 px-2 leading-tight">...</h2>
+                <div id="answers-container"></div>
+            </div>
+            <button onclick="closeTemple()" class="mt-6 text-slate-400 font-bold uppercase tracking-widest text-xs hover:text-red-500 transition-colors">Ayrıl</button>
+        </div>
+    </div>
+
+    <!-- EĞİTİM MODAL -->
+    <div id="tutorial-modal" class="absolute top-0 left-0 w-full h-full bg-black/95 z-[2100] hidden flex flex-col items-center justify-center p-10 text-white text-center">
+        <h2 class="text-4xl font-black text-yellow-500 mb-6">MACERA REHBERİ (PC)</h2>
+        
+        <div id="tutorial-text" class="mb-8 max-w-2xl text-base text-slate-300 space-y-4 bg-white/5 p-6 rounded-3xl border border-white/10 text-left">
+            <p>🗺️ <b>Nasıl Oynanır?</b><br>Haritadaki <span class="text-red-400">kırmızı noktaları</span> (minimap) takip et. Eserin türüne göre <b>Kazma [1]</b> veya <b>Fırça [2]</b> seç ve kazı yapmak için <b>[Q] tuşuna basılı tut</b>.</p>
+            <p>💰 <b>Ödüller</b><br>Bulduğun her eser sana KT Parası kazandırır. Bu paralarla Marketten [E] yükseltme veya ödül alabilirsin. <span class="text-red-400 font-bold">(Dikkat: Anahtarlık ödülleri stoklarla sınırlıdır!)</span></p>
+        </div>
+
+        <div class="grid grid-cols-4 gap-4 max-w-3xl w-full mb-8">
+            <div class="bg-white/10 p-4 rounded-xl border border-white/10 flex flex-col items-center">
+                <div class="text-2xl mb-2 font-mono bg-white/10 px-2 rounded">W A S D</div>
+                <b class="text-sm text-cyan-400">Hareket Et</b>
+            </div>
+            <div class="bg-white/10 p-4 rounded-xl border border-white/10 flex flex-col items-center">
+                <div class="text-2xl mb-2 font-mono bg-white/10 px-2 rounded">Space / Shift</div>
+                <b class="text-sm text-cyan-400">Zıpla / Koş</b>
+            </div>
+            <div class="bg-white/10 p-4 rounded-xl border border-white/10 flex flex-col items-center">
+                <div class="text-2xl mb-2 font-mono bg-white/10 px-2 rounded">Q</div>
+                <b class="text-sm text-cyan-400">Kazı Yap</b>
+            </div>
+            <div class="bg-white/10 p-4 rounded-xl border border-white/10 flex flex-col items-center">
+                <div class="text-2xl mb-2 font-mono bg-white/10 px-2 rounded">E / F / C</div>
+                <b class="text-sm text-cyan-400">Telefon / Araba / Ruh</b>
+            </div>
+        </div>
+        
+        <button onclick="closeTutorial()" class="w-full max-w-md bg-red-600 hover:bg-red-500 text-white font-black py-4 rounded-2xl transition-transform active:scale-95 shadow-xl text-lg">ANLAŞILDI, KAZMAYA BAŞLA!</button>
+    </div>
+
+    <!-- Giriş Ekranı -->
+    <div id="overlay">
+        <div class="text-center p-10 bg-white/5 rounded-[40px] backdrop-blur-2xl border border-white/10 w-full max-w-lg shadow-2xl relative overflow-hidden">
+            <div class="absolute -top-20 -right-20 w-60 h-60 bg-yellow-500/20 rounded-full blur-3xl"></div>
+            <h1 class="text-5xl font-black mb-4 italic tracking-tighter text-yellow-500 relative z-10">ARKEOLOG SİM</h1>
+            <p class="mb-8 opacity-60 text-sm relative z-10 font-bold tracking-widest">PC EDITION</p>
+            <div class="mb-6 text-left relative z-10">
+                <label class="block text-xs font-bold uppercase tracking-widest mb-2 opacity-50 ml-2">Kullanıcı Adın</label>
+                <input type="text" id="username-input" maxlength="15" placeholder="İsmini yaz..." class="w-full bg-white/10 border border-white/20 p-4 rounded-xl outline-none focus:border-yellow-500 transition-colors text-lg font-bold text-white placeholder-white/30">
+            </div>
+            
+            <p class="mb-3 text-xs font-bold uppercase tracking-widest opacity-50 text-left ml-2 relative z-10">Araba Rengi</p>
+            <div class="flex justify-center gap-4 mb-8 relative z-10">
+                <div class="color-btn selected" style="background:#cc0000" onclick="selectCarColor(this, 0xcc0000)"></div>
+                <div class="color-btn" style="background:#2244aa" onclick="selectCarColor(this, 0x2244aa)"></div>
+                <div class="color-btn" style="background:#10b981" onclick="selectCarColor(this, 0x10b981)"></div>
+                <div class="color-btn" style="background:#111111" onclick="selectCarColor(this, 0x111111)"></div>
+                <div class="color-btn" style="background:#fbbf24" onclick="selectCarColor(this, 0xfbbf24)"></div>
+            </div>
+
+            <p class="mb-3 text-xs font-bold uppercase tracking-widest opacity-50 text-left ml-2 relative z-10">Karakterini Seç</p>
+            <div class="grid grid-cols-2 gap-4 justify-center mb-8 relative z-10">
+                <button onclick="selectAvatar('scientist', '👩‍🔬')" id="btn-scientist" class="avatar-btn bg-white/10 border-yellow-500 border-2 p-4 rounded-2xl transition-all hover:bg-white/20">
+                    <div class="text-4xl mb-2">👩‍🔬</div>
+                    <span class="font-bold text-xs text-white tracking-widest">BİLİM İNSANI</span>
+                </button>
+                <button onclick="selectAvatar('cowboy', '🤠')" id="btn-cowboy" class="avatar-btn bg-white/5 p-4 rounded-2xl transition-all border-2 border-transparent hover:bg-white/10">
+                    <div class="text-4xl mb-2">🤠</div>
+                    <span class="font-bold text-xs text-white tracking-widest">KOVBOY</span>
+                </button>
+            </div>
+            
+            <div class="flex flex-col gap-3 relative z-10">
+                <button onclick="validateAndStart()" class="w-full bg-yellow-500 hover:bg-yellow-400 text-black font-black py-4 rounded-xl transition-transform active:scale-95 shadow-2xl text-lg">MACERAYA BAŞLA</button>
+                <button onclick="openTutorial()" class="w-full bg-white/10 hover:bg-white/20 text-white font-bold py-3 rounded-xl transition-colors text-xs uppercase tracking-widest border border-white/10">NASIL OYNANIR?</button>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        let scene, camera, renderer, clock;
+        let username = "Arkeolog";
+        let avatarEmoji = "👩‍🔬";
+        let selectedAvatar = 'scientist';
+        let selectedCarColor = 0xcc0000;
+        let player = { 
+            pos: new THREE.Vector3(0, 0, 40), 
+            rot: new THREE.Euler(0, 0, 0), 
+            vel: new THREE.Vector3(), 
+            speed: 12, 
+            mesh: null,
+            canJump: true
+        };
+        let moveState = { w: false, a: false, s: false, d: false, shift: false, space: false, c: false };
+        let car = { mesh: null, active: false, speed: 0, rotation: 0 };
+        let gold = 0, itemsFound = [], artifacts = [], currentTab = 'inv';
+        let isPhoneOpen = false, isDigging = false, digTime = 0, maxDigTime = 3.0, digSpeed = 2.0; 
+        let currentTool = 'pickaxe'; 
+        let starMesh;
+        let collidables = []; 
+        let clouds = [];
+
+        const confettiCanvas = document.getElementById('confetti-canvas');
+        const ctx = confettiCanvas.getContext('2d');
+        let confettis = [];
+        let isConfettiActive = false;
+
+        const MAP_SIZE = 2000;
+        const MAP_LIMIT = 980;
+
+        const ARTIFACT_TYPES = [
+            { id: 1, name: "Lidya Sikkesi", icon: "🪙", tool: "brush", info: "Lidyalılar M.Ö. 7. yüzyılda parayı ilk kez kullanan uygarlıktır.", price: 150, questions: [{ q: "Parayı ilk kez kullanan uygarlık hangisidir?", a: "Lidyalılar", w: ["Sümerler", "Mısırlılar", "Romalılar"] }, { q: "Bu sikke hangi alaşımdan yapılmıştır?", a: "Elektron", w: ["Altın", "Gümüş", "Bakır"] }] },
+            { id: 2, name: "Antik Amfora", icon: "🏺", tool: "brush", info: "Eski Yunan'da zeytinyağı ve şarap taşımak için kullanılan çift kulplu kaptır.", price: 300, questions: [{ q: "Amforalar ne taşımak için kullanılırdı?", a: "Zeytinyağı ve Şarap", w: ["Altın", "Tahıl", "Su"] }, { q: "Amforalar genellikle nerede taşınırdı?", a: "Gemilerde", w: ["At arabalarında", "Sırt çantalarında", "Develerde"] }] },
+            { id: 3, name: "Hitit Kılıcı", icon: "⚔️", tool: "pickaxe", info: "Tunç devri Hitit savaşçılarının imza silahı, kıvrımlı ve ağırdır.", price: 750, questions: [{ q: "Hitit kılıcının şekli nasıldır?", a: "Kıvrımlı ve Ağır", w: ["Düz ve Hafif", "Kısa ve Keskin", "Uzun ve İnce"] }, { q: "Kılıç nerenin demircileri tarafından dövülmüştür?", a: "Hattuşaş", w: ["Mısır", "Babil", "Truva"] }] },
+            { id: 4, name: "Frig Başlığı", icon: "👒", tool: "brush", info: "Midas'ın ülkesi Frigya'da halkın taktığı özgürlük simgesi kırmızı başlıktır.", price: 2500, questions: [{ q: "Frig başlığı neyin simgesidir?", a: "Özgürlük", w: ["Zenginlik", "Güç", "Bilgelik"] }, { q: "Frig başlığı ne renktir?", a: "Kırmızı", w: ["Mavi", "Yeşil", "Siyah"] }] },
+            { id: 5, name: "Göbeklitepe Dikilitaşı", icon: "🗿", tool: "pickaxe", info: "Tarihin sıfır noktası olarak bilinen Göbeklitepe'den T biçimli bir sütun parçası.", price: 5000, questions: [{ q: "Göbeklitepe nasıl bilinir?", a: "Tarihin Sıfır Noktası", w: ["Dünyanın Sonu", "İlk Şehir", "En Büyük Tapınak"] }, { q: "Sütunların üzerinde ne bulunur?", a: "Hayvan Kabartmaları", w: ["İnsan Yüzleri", "Geometrik Şekiller", "Yazılar"] }] },
+            { id: 6, name: "Sümer Tableti", icon: "📜", tool: "brush", info: "Çivi yazısıyla yazılmış, tarihin ilk yazılı belgelerinden biridir.", price: 1200, questions: [{ q: "Tablet hangi yazı tipiyle yazılmıştır?", a: "Çivi Yazısı", w: ["Hiyeroglif", "Latin Alfabesi", "Arapça"] }, { q: "Yazı genellikle neyin üzerine yazılırdı?", a: "Kil", w: ["Kağıt", "Taş", "Tahta"] }] },
+            { id: 7, name: "Troya Altını", icon: "👑", tool: "brush", info: "Efsanevi Troya şehrinden, Priamos hazinesine ait olduğu düşünülen altın bir takı.", price: 3000, questions: [{ q: "Takı hangi hazineye aittir?", a: "Priamos Hazinesi", w: ["Karun Hazinesi", "Firavun Hazinesi", "Korsan Hazinesi"] }, { q: "Takı kim tarafından bulunmuştur?", a: "Schliemann", w: ["Indiana Jones", "Heredot", "Aristo"] }] },
+            { id: 8, name: "Zeus Sunağı Parçası", icon: "🏛️", tool: "pickaxe", info: "Bergama'dan kaçırılan, Helenistik dönemin en görkemli yapılarından birine ait mermer parça.", price: 1800, questions: [{ q: "Sunak hangi döneme aittir?", a: "Helenistik Dönem", w: ["Roma Dönemi", "Osmanlı Dönemi", "Hitit Dönemi"] }, { q: "Sunak neyi anlatır?", a: "Devler ve Tanrıların Savaşı", w: ["Günlük Yaşamı", "Kralların Hayatını", "Hayvanları"] }] },
+            { id: 9, name: "Urartu Kemeri", icon: "🔗", tool: "pickaxe", info: "Madencilikte usta olan Urartular tarafından yapılmış bronz bir kemer.", price: 900, questions: [{ q: "Urartular hangi alanda ustadır?", a: "Madencilik", w: ["Tarım", "Denizcilik", "Dokumacılık"] }, { q: "Kemer neyle süslüdür?", a: "Savaş Sahneleri", w: ["Çiçek Desenleri", "Geometrik Şekiller", "Yazılar"] }] },
+            { id: 10, name: "Artemis Heykelciği", icon: "🗽", tool: "brush", info: "Efes'teki Artemis Tapınağı'na adanmış, bereketi simgeleyen küçük bir heykelcik.", price: 2200, questions: [{ q: "Heykelcik neyi simgeler?", a: "Bereket", w: ["Güç", "Savaş", "Adalet"] }, { q: "Heykelcik hangi tapınağa adanmıştır?", a: "Artemis Tapınağı", w: ["Zeus Tapınağı", "Apollon Tapınağı", "Athena Tapınağı"] }] },
+            { id: 11, name: "Roma Gladyatör Miğferi", icon: "🪖", tool: "pickaxe", info: "Arenada dövüşen gladyatörlerin taktığı ağır bronz miğfer.", price: 1600, questions: [{ q: "Miğferi kimler takar?", a: "Gladyatörler", w: ["Askerler", "Kral", "Tüccarlar"] }, { q: "Miğfer yüzü nasıl kapatır?", a: "Tamamen", w: ["Yarısını", "Sadece Gözleri", "Hiç Kapatmaz"] }] },
+            { id: 12, name: "Kadeş Barış Metni", icon: "🧱", tool: "brush", info: "Tarihin ilk yazılı barış antlaşması olan Kadeş Antlaşması'nın kil kopyası.", price: 4000, questions: [{ q: "Kadeş Antlaşması'nın özelliği nedir?", a: "İlk Yazılı Barış Antlaşması", w: ["En Uzun Antlaşma", "En Kısa Antlaşma", "Gizli Antlaşma"] }, { q: "Antlaşma kimler arasında imzalanmıştır?", a: "Mısır ve Hititler", w: ["Roma ve Kartaca", "Yunan ve Pers", "Asur ve Babil"] }] },
+            { id: 13, name: "Çatalhöyük Ana Tanrıça", icon: "👩‍👧", tool: "brush", info: "Neolitik döneme ait, bereketi ve doğurganlığı simgeleyen pişmiş toprak heykelcik.", price: 3500, questions: [{ q: "Heykelcik hangi döneme aittir?", a: "Neolitik Dönem", w: ["Paleolitik Dönem", "Demir Çağı", "Orta Çağ"] }, { q: "Heykelcik nerede bulunmuştur?", a: "Çatalhöyük", w: ["Göbeklitepe", "Troya", "Efes"] }] },
+            { id: 14, name: "Bizans Mozaiği", icon: "🧩", tool: "brush", info: "Doğu Roma İmparatorluğu dönemine ait, renkli cam ve taşlardan yapılmış bir zemin mozaiği parçası.", price: 1100, questions: [{ q: "Mozaik hangi imparatorluğa aittir?", a: "Doğu Roma (Bizans)", w: ["Batı Roma", "Osmanlı", "Selçuklu"] }, { q: "Mozaik neden yapılmıştır?", a: "Renkli Cam ve Taş", w: ["Ahşap", "Metal", "Plastik"] }] },
+            { id: 15, name: "Selçuklu Çinisi", icon: "💠", tool: "brush", info: "Anadolu Selçuklu mimarisini süsleyen, turkuaz renkli geometrik desenli seramik parça.", price: 850, questions: [{ q: "Çini ne renktir?", a: "Turkuaz", w: ["Kırmızı", "Siyah", "Sarı"] }, { q: "Çini ne desenlidir?", a: "Geometrik", w: ["Hayvan", "Bitki", "İnsan"] }] },
+            { id: 16, name: "Asur Tableti", icon: "📩", tool: "brush", info: "Asurlu tüccarların Anadolu'ya getirdiği ticari kayıtları içeren kil tablet.", price: 950, questions: [{ q: "Tableti kimler getirmiştir?", a: "Asurlu Tüccarlar", w: ["Romalı Askerler", "Yunan Filozoflar", "Mısırlı Rahipler"] }, { q: "Tablet ne içerir?", a: "Ticari Kayıtlar", w: ["Savaş Planları", "Şiirler", "Haritalar"] }] },
+            { id: 17, name: "Likya Lahiti", icon: "⚰️", tool: "pickaxe", info: "Likyalılara özgü, ahşap ev mimarisini taklit eden taş mezar parçası.", price: 2800, questions: [{ q: "Lahit neyi taklit eder?", a: "Ahşap Ev Mimarisi", w: ["Tapınak Mimarisi", "Saray Mimarisi", "Kale Mimarisi"] }, { q: "Likyalılar nerede yaşamıştır?", a: "Teke Yarımadası", w: ["Gelibolu Yarımadası", "Kapıdağ Yarımadası", "Biga Yarımadası"] }] },
+            { id: 18, name: "Mısır Scarab Böceği", icon: "🪲", tool: "brush", info: "Antik Mısır'da yeniden doğuşu simgeleyen, tılsım olarak kullanılan küçük taş böcek figürü.", price: 600, questions: [{ q: "Scarab neyi simgeler?", a: "Yeniden Doğuş", w: ["Ölümü", "Hastalığı", "Zenginliği"] }, { q: "Figür ne olarak kullanılırdı?", a: "Tılsım", w: ["Para", "Oyuncak", "Silah"] }] },
+            { id: 19, name: "Viking Baltası", icon: "🪓", tool: "pickaxe", info: "Vareg muhafızlarına ait olabilecek paslanmış bir savaş baltası.", price: 1300, questions: [{ q: "Balta kime ait olabilir?", a: "Vareg Muhafızları", w: ["Yeniçeriler", "Şövalyeler", "Samuraylar"] }, { q: "Viking yazıtları nerede bulunur?", a: "Ayasofya", w: ["Topkapı Sarayı", "Galata Kulesi", "Kız Kulesi"] }] },
+            { id: 20, name: "Osmanlı Tuğrası", icon: "✒️", tool: "brush", info: "Bir Osmanlı padişahının imzasını taşıyan mühür parçası.", price: 2000, questions: [{ q: "Tuğra neyi taşır?", a: "Padişahın İmzası", w: ["Vezirin Mührü", "Kadının Kararı", "Şairin Şiiri"] }, { q: "Parça nereden düşmüş olabilir?", a: "Ferman veya Berat", w: ["Kitap veya Defter", "Duvar veya Kapı", "Kılıç veya Kalkan"] }] }
+        ];
+
+        function selectTool(toolName) {
+            currentTool = toolName;
+            document.querySelectorAll('.tool-slot').forEach(el => el.classList.remove('active'));
+            document.getElementById('tool-' + toolName).classList.add('active');
+        }
+
+        function showAlert(msg, title = "BİLDİRİM", icon = "⚠️") {
+            document.exitPointerLock();
+            document.getElementById('msg-title').innerText = title;
+            document.getElementById('msg-text').innerText = msg;
+            document.getElementById('msg-icon').innerText = icon;
+            document.getElementById('message-modal').style.display = 'block';
+        }
+        
+        function lockPointer() {
+            if (document.pointerLockElement !== document.body) {
+                document.body.requestPointerLock();
+            }
+        }
+
+        function closeMessage() {
+            document.getElementById('message-modal').style.display = 'none';
+            if(!isPhoneOpen && document.getElementById('temple-ui').style.display === 'none') {
+                lockPointer(); 
+            }
+        }
+
+        function openTutorial() {
+            document.getElementById('tutorial-modal').style.display = 'flex';
+        }
+
+        function closeTutorial() {
+            document.getElementById('tutorial-modal').style.display = 'none';
+        }
+
+        function selectAvatar(type, emoji) {
+            selectedAvatar = type;
+            avatarEmoji = emoji;
+            document.querySelectorAll('.avatar-btn').forEach(btn => {
+                btn.classList.remove('border-yellow-500', 'bg-white/10', 'border-2');
+                btn.classList.add('bg-white/5', 'border-transparent');
+            });
+            document.getElementById('btn-' + type).classList.add('border-yellow-500', 'bg-white/10', 'border-2');
+        }
+
+        function selectCarColor(el, color) {
+            selectedCarColor = color;
+            document.querySelectorAll('.color-btn').forEach(btn => btn.classList.remove('selected'));
+            el.classList.add('selected');
+        }
+
+        function validateAndStart() {
+            const input = document.getElementById('username-input').value.trim();
+            if(!input) { return; }
+            const bannedWords = ["kaka", "am", "göt", "bok", "pipi"];
+            if (bannedWords.some(word => input.toLowerCase().includes(word))) {
+                showAlert("Lütfen uygun bir isim seçin!", "UYARI", "🚫");
+                return;
+            }
+            username = input;
+            document.getElementById('player-display-name').innerText = username;
+            document.getElementById('avatar-display').innerText = avatarEmoji;
+            startGame();
+        }
+
+        function startGame() {
+            document.getElementById('overlay').style.display = 'none';
+            init();
+            animate();
+            setTimeout(lockPointer, 100); 
+        }
+
+        function init() {
+            scene = new THREE.Scene();
+            scene.background = new THREE.Color(0x87ceeb);
+            scene.fog = new THREE.FogExp2(0x87ceeb, 0.003);
+
+            camera = new THREE.PerspectiveCamera(75, window.innerWidth / window.innerHeight, 0.1, 2000);
+            clock = new THREE.Clock();
+
+            renderer = new THREE.WebGLRenderer({ antialias: true });
+            renderer.setSize(window.innerWidth, window.innerHeight);
+            renderer.shadowMap.enabled = true;
+            renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.5));
+            document.body.appendChild(renderer.domElement);
+
+            scene.add(new THREE.AmbientLight(0xffffff, 0.6));
+            const sun = new THREE.DirectionalLight(0xffffff, 1.2);
+            sun.position.set(100, 200, 100);
+            sun.castShadow = true;
+            scene.add(sun);
+
+            const ground = new THREE.Mesh(new THREE.PlaneGeometry(3000, 3000), new THREE.MeshPhongMaterial({ color: 0x3d6621 }));
+            ground.rotation.x = -Math.PI/2;
+            ground.receiveShadow = true;
+            scene.add(ground);
+
+            createTemple();
+            createCar();
+            createPlayerMesh(); 
+            createClouds();
+            
+            starMesh = new THREE.Mesh(new THREE.OctahedronGeometry(1.5, 0), new THREE.MeshPhongMaterial({ color: 0x00ffff, emissive: 0x00aaaa, shininess: 100 }));
+            starMesh.position.set(-60, 6, -150);
+            scene.add(starMesh);
+
+            // 1000 Ağaç
+            for(let i=0; i<1000; i++) {
+                let x = (Math.random()-0.5)*2000, z = (Math.random()-0.5)*2000;
+                let distToTemple = Math.sqrt(Math.pow(x+60, 2) + Math.pow(z+150, 2));
+                if(distToTemple > 65) createTree(x, z);
+            }
+
+            // 100 Taş
+            for(let i=0; i<100; i++) {
+                let x = (Math.random()-0.5)*2000, z = (Math.random()-0.5)*2000;
+                let distToTemple = Math.sqrt(Math.pow(x+60, 2) + Math.pow(z+150, 2));
+                if(distToTemple > 65) createStone(x, z);
+            }
+
+            for(let i=0; i<60; i++) createArtifact();
+
+            resizeConfetti();
+            window.addEventListener('resize', () => {
+                camera.aspect = window.innerWidth / window.innerHeight;
+                camera.updateProjectionMatrix();
+                renderer.setSize(window.innerWidth, window.innerHeight);
+                resizeConfetti();
+            });
+
+            window.addEventListener('keydown', e => { 
+                const k = e.key.toLowerCase(); 
+                if(k === ' ') moveState.space = true;
+                else if(k in moveState) moveState[k] = true; 
+                if(k === 'shift') moveState.shift = true;
+                if(k === 'e') togglePhone();
+                if(k === 'f') toggleCar();
+                if(k === 'q') isDigging = true;
+                if(k === 'c') moveState.c = true;
+                if(k === '1') selectTool('pickaxe');
+                if(k === '2') selectTool('brush');
+            });
+            window.addEventListener('keyup', e => { 
+                const k = e.key.toLowerCase(); 
+                if(k === ' ') moveState.space = false;
+                else if(k in moveState) moveState[k] = false; 
+                if(k === 'shift') moveState.shift = false;
+                if(k === 'q') { isDigging = false; digTime = 0; document.getElementById('dig-progress').style.display = 'none'; }
+                if(k === 'c') moveState.c = false;
+            });
+            
+            window.addEventListener('mousemove', e => {
+                if(document.pointerLockElement === document.body && !car.active && !isPhoneOpen) {
+                    player.rot.y -= e.movementX * 0.002;
+                    player.rot.x -= e.movementY * 0.002;
+                    player.rot.x = Math.max(-Math.PI/2.2, Math.min(Math.PI/2.2, player.rot.x));
+                }
+            });
+        }
+
+        function resizeConfetti() {
+            confettiCanvas.width = window.innerWidth;
+            confettiCanvas.height = window.innerHeight;
+        }
+
+        function createConfetti(x, y) {
+            const colors = ['#f59e0b', '#22d3ee', '#3b82f6', '#ec4899', '#10b981'];
+            for(let i=0; i<150; i++) {
+                let pX, pY, vX, vY;
+                if (x !== undefined && y !== undefined) {
+                    pX = x; pY = y;
+                    const angle = Math.random() * Math.PI * 2;
+                    const speed = 5 + Math.random() * 15;
+                    vX = Math.cos(angle) * speed; vY = Math.sin(angle) * speed; 
+                } else {
+                    pX = Math.random() * confettiCanvas.width;
+                    pY = Math.random() * confettiCanvas.height - confettiCanvas.height;
+                    vX = (Math.random() - 0.5) * 10; vY = 5 + Math.random() * 10;
+                }
+                confettis.push({ x: pX, y: pY, size: 5 + Math.random() * 10, color: colors[Math.floor(Math.random() * colors.length)], velX: vX, velY: vY, rot: Math.random() * 360, rotVel: Math.random() * 10, isExplosion: (x !== undefined) });
+            }
+            isConfettiActive = true;
+            setTimeout(() => { isConfettiActive = false; confettis = []; }, 6000);
+        }
+
+        function updateConfetti() {
+            if(!isConfettiActive && confettis.length === 0) return;
+            ctx.clearRect(0, 0, confettiCanvas.width, confettiCanvas.height);
+            confettis.forEach((c, i) => {
+                if (c.isExplosion) c.velY += 0.5;
+                c.y += c.velY; c.x += c.velX; c.rot += c.rotVel;
+                ctx.fillStyle = c.color;
+                ctx.save();
+                ctx.translate(c.x, c.y);
+                ctx.rotate(c.rot * Math.PI / 180);
+                ctx.fillRect(-c.size/2, -c.size/2, c.size, c.size);
+                ctx.restore();
+                if(c.y > confettiCanvas.height) {
+                    if(isConfettiActive && !c.isExplosion) { c.y = -20; c.x = Math.random() * confettiCanvas.width; } 
+                    else confettis.splice(i, 1);
+                }
+            });
+        }
+
+        function createClouds() {
+            for(let i=0; i<30; i++) {
+                const group = new THREE.Group();
+                const count = 3 + Math.floor(Math.random() * 4);
+                for(let j=0; j<count; j++) {
+                    const cloudPart = new THREE.Mesh(new THREE.SphereGeometry(4 + Math.random()*4, 8, 8), new THREE.MeshLambertMaterial({ color: 0xffffff, transparent: true, opacity: 0.8 }));
+                    cloudPart.position.set(j*5, Math.random()*2, Math.random()*5);
+                    group.add(cloudPart);
+                }
+                group.position.set((Math.random()-0.5)*2000, 80 + Math.random()*50, (Math.random()-0.5)*2000);
+                scene.add(group);
+                clouds.push({ mesh: group, speed: 2 + Math.random()*5 });
+            }
+        }
+
+        function createPlayerMesh() {
+            const group = new THREE.Group();
+            const bodyColor = selectedAvatar === 'scientist' ? 0xffffff : 0x8b4513;
+            const body = new THREE.Mesh(new THREE.CylinderGeometry(0.4, 0.4, 1.4, 16), new THREE.MeshPhongMaterial({ color: bodyColor }));
+            body.position.y = 0.7; group.add(body);
+            const head = new THREE.Mesh(new THREE.SphereGeometry(0.35, 16, 16), new THREE.MeshPhongMaterial({ color: 0xffdbac }));
+            head.position.y = 1.6; group.add(head);
+            scene.add(group); player.mesh = group;
+        }
+
+        function createTree(x, z) {
+            const group = new THREE.Group();
+            const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.4, 0.6, 7), new THREE.MeshPhongMaterial({color: 0x4d2902}));
+            trunk.position.y = 3.5; group.add(trunk);
+            const leaves = new THREE.Mesh(new THREE.ConeGeometry(3.5, 9, 8), new THREE.MeshPhongMaterial({color: 0x1a3300}));
+            leaves.position.y = 10; group.add(leaves);
+            group.position.set(x, 0, z); scene.add(group);
+            collidables.push({pos: group.position, radius: 0.8});
+        }
+
+        function createStone(x, z) {
+            const s = 0.5 + Math.random()*2.5;
+            const stone = new THREE.Mesh(new THREE.DodecahedronGeometry(s), new THREE.MeshPhongMaterial({color: 0x777777}));
+            stone.position.set(x, s/2, z); scene.add(stone);
+            collidables.push({pos: stone.position, radius: s + 0.2});
+        }
+
+        function createCar() {
+            const group = new THREE.Group();
+            const body = new THREE.Mesh(new THREE.BoxGeometry(2.5, 0.8, 5), new THREE.MeshPhongMaterial({ color: selectedCarColor }));
+            body.position.y = 0.8; group.add(body);
+            const cabin = new THREE.Mesh(new THREE.BoxGeometry(2.2, 1.2, 2.8), new THREE.MeshPhongMaterial({ color: 0x111111, transparent: true, opacity: 0.8 }));
+            cabin.position.set(0, 1.8, -0.2); group.add(cabin);
+            const wheelGeo = new THREE.CylinderGeometry(0.5, 0.5, 0.5, 16), wheelMat = new THREE.MeshPhongMaterial({ color: 0x050505 });
+            [[1.3,1.8], [-1.3,1.8], [1.3,-1.8], [-1.3,-1.8]].forEach(p => {
+                const w = new THREE.Mesh(wheelGeo, wheelMat);
+                w.rotation.z = Math.PI/2; w.position.set(p[0], 0.5, p[1]);
+                group.add(w);
+            });
+            group.position.set(20, 0, 20); scene.add(group); car.mesh = group;
+        }
+
+        function createTemple() {
+            const group = new THREE.Group();
+            const base = new THREE.Mesh(new THREE.BoxGeometry(50, 3, 70), new THREE.MeshPhongMaterial({color: 0xdddddd}));
+            base.position.y = 1.5; group.add(base);
+            for(let x=-20; x<=20; x+=10) {
+                for(let z=-30; z<=30; z+=60) {
+                    const col = new THREE.Mesh(new THREE.CylinderGeometry(1.5, 1.5, 25), new THREE.MeshPhongMaterial({color: 0xffffff}));
+                    col.position.set(x, 15.5, z); group.add(col);
+                    collidables.push({pos: new THREE.Vector3(x-60, 15.5, z-150), radius: 1.6});
+                }
+            }
+            const roof = new THREE.Mesh(new THREE.BoxGeometry(52, 2, 72), new THREE.MeshPhongMaterial({color: 0xeeeeee}));
+            roof.position.y = 28; group.add(roof);
+            group.position.set(-60, 0, -150); scene.add(group);
+            collidables.push({ type: 'box', minX: -60-25.5, maxX: -60+25.5, minZ: -150-35.5, maxZ: -150+35.5, carOnly: true });
+        }
+
+        function createArtifact() {
+            let x, z;
+            do { x = (Math.random()-0.5)*1800; z = (Math.random()-0.5)*1800;
+            } while(Math.sqrt(Math.pow(x+60, 2) + Math.pow(z+150, 2)) < 65);
+            const mound = new THREE.Mesh(new THREE.SphereGeometry(6, 24, 12, 0, Math.PI*2, 0, Math.PI/2.1), new THREE.MeshPhongMaterial({color: 0x5d3a1a}));
+            mound.position.set(x, -1.5, z); scene.add(mound);
+            const dot = document.createElement('div');
+            dot.className = "minimap-dot artifact-dot";
+            updateDotPosition(dot, x, z);
+            document.getElementById('minimap').appendChild(dot);
+            artifacts.push({ pos: new THREE.Vector3(x,0,z), mesh: mound, type: JSON.parse(JSON.stringify(ARTIFACT_TYPES[Math.floor(Math.random()*ARTIFACT_TYPES.length)])), dug: false, mapDot: dot, digDuration: Math.random()*2+3 });
+        }
+
+        function updateDotPosition(el, worldX, worldZ) {
+            el.style.left = ((worldX / MAP_SIZE) * 100) + 50 + "%";
+            el.style.top = ((worldZ / MAP_SIZE) * 100) + 50 + "%";
+        }
+
+        function closeInfo() { document.getElementById('found-info').style.display = 'none'; lockPointer(); } 
+        function showArtifactInfo(item) { document.exitPointerLock(); document.getElementById('info-title').innerText = item.name; document.getElementById('info-desc').innerText = item.info; document.getElementById('found-info').style.display = 'block'; }
+        function triggerCrash() { car.speed = 0; document.getElementById('crash-warning').style.display = 'block'; setTimeout(() => document.getElementById('crash-warning').style.display = 'none', 2000); }
+
+        function updatePlayer(delta) {
+            if(car.active) return;
+            if(moveState.space && player.canJump) { player.vel.y = 12; player.canJump = false; }
+            const s = player.speed * (moveState.shift ? 1.8 : 1.0) * delta;
+            const dir = new THREE.Vector3();
+            if(moveState.w) dir.z -= 1; if(moveState.s) dir.z += 1; if(moveState.a) dir.x -= 1; if(moveState.d) dir.x += 1;
+            if (dir.length() > 0) {
+                dir.normalize().applyEuler(new THREE.Euler(0, player.rot.y, 0)).multiplyScalar(s);
+                const nextPos = player.pos.clone().add(dir);
+                let hit = false;
+                if (Math.abs(nextPos.x) > MAP_LIMIT || Math.abs(nextPos.z) > MAP_LIMIT) hit = true;
+                if (!hit) {
+                    for(let obj of collidables) {
+                        if(obj.carOnly) continue;
+                        if(obj.type !== 'box') {
+                             if(new THREE.Vector3(nextPos.x, 0, nextPos.z).distanceTo(new THREE.Vector3(obj.pos.x, 0, obj.pos.z)) < (obj.radius || 2) - 1) { hit = true; break; }
+                        }
+                    }
+                }
+                if (!hit) {
+                    for(let art of artifacts) {
+                        if(!art.dug && new THREE.Vector3(nextPos.x, 0, nextPos.z).distanceTo(new THREE.Vector3(art.pos.x, 0, art.pos.z)) < 5) { hit = true; break; }
+                    }
+                }
+                if(!hit) player.pos.add(dir);
+            }
+            player.vel.y -= 30 * delta; player.pos.y += player.vel.y * delta;
+            let groundLimit = (Math.abs(player.pos.x + 60) < 25 && Math.abs(player.pos.z + 150) < 35) ? 3.0 : 0;
+            if(player.pos.y < groundLimit) { player.pos.y = groundLimit; player.vel.y = 0; player.canJump = true; }
+            camera.position.set(player.pos.x, player.pos.y + 1.65, player.pos.z);
+            camera.rotation.set(player.rot.x, player.rot.y, 0, 'YXZ');
+            updateDotPosition(document.getElementById('player-dot'), player.pos.x, player.pos.z);
+            
+            let near = false;
+            artifacts.forEach(art => {
+                if(!art.dug && player.pos.distanceTo(art.pos) < 12) {
+                    near = true;
+                    const reqText = art.type.tool === 'brush' ? "FIRÇA [2] 🖌️" : "KAZMA [1] ⛏️";
+                    document.getElementById('tool-req-text').innerText = reqText;
+                    document.getElementById('tool-req-text').style.color = currentTool === art.type.tool ? '#fbbf24' : '#f87171'; 
+                    
+                    if(isDigging) {
+                        if(currentTool !== art.type.tool) {
+                            showAlert(`Bu eser için ${art.type.tool === 'brush' ? 'FIRÇA' : 'KAZMA'} kullanmalısın!`, "YANLIŞ ALET", "🚫");
+                            isDigging = false;
+                            return;
+                        }
+                        digTime += delta; 
+                        document.getElementById('dig-progress').style.display = 'block'; 
+                        let actualDuration = art.digDuration;
+                        if(digSpeed < 2.0) actualDuration *= 0.5; 
+                        document.getElementById('dig-bar').style.width = (digTime/actualDuration)*100 + "%";
+                        if(digTime >= actualDuration) { 
+                            art.dug = true; 
+                            art.mesh.scale.set(1, 0.15, 1);
+                            art.mesh.position.y = -5.5; 
+                            art.mapDot.style.display = 'none'; 
+                            itemsFound.push({...art.type, date: new Date().toLocaleTimeString()}); 
+                            document.getElementById('dig-progress').style.display = 'none'; isDigging = false; showArtifactInfo(art.type); renderPhone(); updateUI();
+                        }
+                    }
+                }
+            });
+            document.getElementById('interaction-label').style.display = near ? 'block' : 'none';
+
+            if(player.pos.distanceTo(starMesh.position) < 15) { 
+                document.getElementById('temple-label').style.display = 'block';
+                if(moveState.c) openTemple();
+            } else document.getElementById('temple-label').style.display = 'none';
+        }
+
+        function updateCar(delta) {
+            if(!car.active) return;
+            if(moveState.s) car.speed += 45 * delta; else if(moveState.w) car.speed -= 40 * delta; else car.speed *= 0.98;
+            if(car.speed > 20) car.speed = 20; if(car.speed < -50) car.speed = -50;
+            if(Math.abs(car.speed) > 1) {
+                const turnFactor = Math.min(1, Math.abs(car.speed) / 10);
+                if(moveState.a) car.rotation += 2.5 * delta * turnFactor; if(moveState.d) car.rotation -= 2.5 * delta * turnFactor;
+            }
+            const vel = new THREE.Vector3(0, 0, car.speed * delta).applyEuler(new THREE.Euler(0, car.rotation, 0));
+            const nextPos = car.mesh.position.clone().add(vel);
+            let collided = false;
+            if (Math.abs(nextPos.x) > MAP_LIMIT || Math.abs(nextPos.z) > MAP_LIMIT) { collided = true; car.speed = 0; }
+            if (!collided) {
+                for(let obj of collidables) {
+                    if(obj.type === 'box') {
+                        if(nextPos.x > obj.minX && nextPos.x < obj.maxX && nextPos.z > obj.minZ && nextPos.z < obj.maxZ) { collided = true; break; }
+                    } else if(Math.sqrt(Math.pow(nextPos.x - obj.pos.x, 2) + Math.pow(nextPos.z - obj.pos.z, 2)) < (obj.radius || 2) + 1.5) { collided = true; break; }
+                }
+            }
+            if (!collided) {
+                for(let art of artifacts) {
+                    if(!art.dug && Math.sqrt(Math.pow(nextPos.x - art.pos.x, 2) + Math.pow(nextPos.z - art.pos.z, 2)) < 6.5) { collided = true; break; }
+                }
+            }
+            if(collided && Math.abs(car.speed) > 5) { triggerCrash(); car.speed = -car.speed * 0.5; } 
+            else if(!collided) car.mesh.position.copy(nextPos); else car.speed = 0;
+            car.mesh.rotation.y = car.rotation; updateDotPosition(document.getElementById('player-dot'), car.mesh.position.x, car.mesh.position.z);
+            camera.position.lerp(car.mesh.position.clone().add(new THREE.Vector3(0, 5, 12).applyEuler(new THREE.Euler(0, car.rotation, 0))), 0.1);
+            camera.lookAt(car.mesh.position.clone().add(new THREE.Vector3(0, 1.5, 0)));
+            document.getElementById('speedometer').innerText = Math.round(Math.abs(car.speed)) + " KM/H";
+        }
+
+        function toggleCar() {
+            if(car.active) { car.active = false; player.pos.copy(car.mesh.position).add(new THREE.Vector3(4, 0, 0)); document.getElementById('speedometer').style.display = 'none'; lockPointer(); } 
+            else if(player.pos.distanceTo(car.mesh.position) < 15) { car.active = true; document.getElementById('speedometer').style.display = 'block'; document.exitPointerLock(); }
+        }
+
+        function togglePhone() {
+            isPhoneOpen = !isPhoneOpen; const p = document.getElementById('phone-screen');
+            if(isPhoneOpen) { p.classList.add('open'); renderPhone(); document.exitPointerLock(); } else { p.classList.remove('open'); lockPointer(); }
+        }
+
+        function setTab(tab) { 
+            currentTab = tab; renderPhone(); 
+            document.querySelectorAll('.phone-tab').forEach(el => el.classList.remove('tab-active'));
+            document.getElementById('tab-' + tab).classList.add('tab-active');
+        }
+
+        function renderPhone() {
+            const body = document.getElementById('phone-body'); let html = "";
+            if(currentTab === 'inv') {
+                html = `<div class='text-xs uppercase tracking-widest opacity-40 mb-4 font-black text-center'>Gelen Mesajlar</div>`;
+                if(itemsFound.length === 0) html += "<div class='text-center mt-20 opacity-20 text-sm'>Henüz mesaj yok...</div>";
+                itemsFound.slice().reverse().forEach(item => { html += `<div class="bg-white/5 p-4 rounded-2xl mb-4 border border-white/10 relative overflow-hidden"><div class="absolute right-[-10px] top-[-10px] text-5xl opacity-10">${item.icon}</div><b class="text-cyan-400 text-sm block mb-1">${item.name}</b><p class="text-xs leading-relaxed opacity-70">${item.info}</p></div>`; });
+            } else if (currentTab === 'market') {
+                html = `<h3 class='font-bold mb-4 opacity-70 uppercase tracking-widest text-xs text-center'>Pazar Yeri</h3><div class="bg-blue-600/10 p-4 rounded-2xl mb-4 border border-blue-500/30 flex justify-between items-center"><div><b class="block text-sm text-blue-300">Hızlı Kazma</b><span class="text-xs opacity-50">500 KT</span></div><button onclick="buyUpgrade('speed')" class="bg-blue-600 hover:bg-blue-500 px-4 py-2 rounded-xl text-xs font-black transition-colors">SATIN AL</button></div>`;
+                ['ANAHTARLIK 1', 'ANAHTARLIK 2'].forEach((name, i) => { html += `<div class="bg-yellow-600/10 p-4 rounded-2xl mb-4 border border-yellow-500/30 flex justify-between items-center"><div><b class="block text-sm text-yellow-300">${name}</b><span class="text-xs opacity-50">${200 + i*100} KT</span></div><button onclick="buyKeychain('${name}', ${200 + i*100})" class="bg-yellow-600 hover:bg-yellow-500 px-4 py-2 rounded-xl text-xs font-black transition-colors">SATIN AL</button></div>`; });
+            }
+            body.innerHTML = html;
+        }
+
+        function buyKeychain(name, price) {
+            if(gold >= price) { 
+                gold -= price; updateUI(); togglePhone(); createConfetti(); 
+                document.getElementById('congrats-text').innerText = `"${username} ${name}'i kazandın seni tebrik ediyoruz bu bildirimi ordaki KT ROBOTİCS yetkilisine göster veya ekran alıntısı alarak göster ve anahtarlığını kazan. (KT ROBOTİCS #29)"`; 
+                document.getElementById('congrats-modal').style.display = 'block'; document.exitPointerLock(); 
+            } else showAlert("Yetersiz KT parası!", "BAKİYE YETERSİZ", "🛑");
+        }
+
+        function closeCongrats() { document.getElementById('congrats-modal').style.display = 'none'; isConfettiActive = false; confettis = []; ctx.clearRect(0, 0, confettiCanvas.width, confettiCanvas.height); lockPointer(); } 
+        function buyUpgrade(type) { if(type === 'speed' && gold >= 500) { gold -= 500; digSpeed *= 0.5; showAlert("Kazma hızı yükseltildi!", "BAŞARILI", "⚡"); } else showAlert("Yetersiz KT parası!", "HATA", "🛑"); updateUI(); }
+
+        function openTemple() {
+            const available = itemsFound.filter(a => !a.questionCompleted); document.exitPointerLock();
+            const ui = document.getElementById('temple-ui'), container = document.getElementById('answers-container'), qText = document.getElementById('question-text');
+            ui.style.display = 'block';
+            if(itemsFound.length === 0) { qText.innerText = `Hoş geldin ${username}... Bilgi için önce eserler bulmalısın.`; container.innerHTML = ''; return; }
+            if(available.length === 0) { qText.innerText = `Yeni eserler bul ${username}! Hepsini cevapladın.`; container.innerHTML = ''; return; }
+            const art = available[Math.floor(Math.random()*available.length)];
+            const questionObj = art.questions[Math.floor(Math.random() * art.questions.length)];
+            qText.innerHTML = `<span class='text-yellow-600 block text-sm mb-4 font-bold uppercase tracking-widest'>[${art.name}] SORUSU</span>` + questionObj.q; 
+            container.innerHTML = '';
+            const opts = [...questionObj.w, questionObj.a].sort(()=>Math.random()-0.5);
+            opts.forEach(opt => {
+                const b = document.createElement('button'); b.className = "ans-btn"; b.innerText = opt;
+                b.onclick = () => { art.questionCompleted = true; if(opt === questionObj.a) { gold += 50; updateUI(); showAlert("Tebrikler! Doğru cevap.", "DOĞRU! +50 KT", "✅"); } else showAlert("Maalesef yanlış cevap.", "YANLIŞ!", "❌"); closeTemple(); };
+                container.appendChild(b);
+            });
+        }
+
+        function closeTemple() { document.getElementById('temple-ui').style.display = 'none'; if(document.getElementById('message-modal').style.display !== 'block') lockPointer(); } 
+        function updateUI() { document.getElementById('gold-val').innerText = gold; document.getElementById('col-count').innerText = itemsFound.length; }
+
+        function animate() {
+            requestAnimationFrame(animate); 
+            const delta = clock.getDelta(); 
+            updatePlayer(delta); 
+            updateCar(delta); 
+            updateConfetti();
+            clouds.forEach(cloud => { cloud.mesh.position.x += cloud.speed * delta; if(cloud.mesh.position.x > 1000) cloud.mesh.position.x = -1000; });
+            starMesh.rotation.y += delta * 1.5; starMesh.position.y = 6 + Math.sin(Date.now()*0.003) * 0.4;
+            renderer.render(scene, camera);
+        }
+    </script>
+</body>
+</html>
